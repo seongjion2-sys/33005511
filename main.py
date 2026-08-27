@@ -391,3 +391,301 @@ render();
 
 # Streamlit 앱 실행 화면에 캔버스 엔진 삽입
 components.html(pokemon_canvas_app, height=520)
+import base64
+import json
+from io import BytesIO
+import PIL.Image
+import streamlit as st
+import streamlit.components.v1 as components
+
+st.set_page_config(
+    page_title="Galar Region - World Map Game", layout="wide"
+)
+
+# 1. 가라르 지방 거점 지역 위치 데이터
+LOCATIONS = {
+    "Postwick": {"x": 200, "y": 880, "desc": "조용한 시골 마을 펄롱마을입니다."},
+    "Route 1": {"x": 710, "y": 880, "desc": "1번 도로입니다."},
+    "Route 2": {"x": 500, "y": 880, "desc": "2번 도로입니다. 호수가 보입니다."},
+    "Motostoke": {"x": 500, "y": 660, "desc": "증기기관의 도시 엔진시티입니다."},
+    "Route 3": {"x": 310, "y": 670, "desc": "3번 도로입니다."},
+    "Turffield": {"x": 190, "y": 640, "desc": "지상화가 그려진 터프마을입니다."},
+    "Route 6": {"x": 250, "y": 440, "desc": "6번 도로입니다. 황야로 이어집니다."},
+    "Stow-on-Side": {
+        "x": 100,
+        "y": 380,
+        "desc": "유적이 서려있는 레터마을입니다.",
+    },
+    "Ballonlea": {
+        "x": 210,
+        "y": 150,
+        "desc": "버섯과 빛이 가득한 아라베스크마을입니다.",
+    },
+    "Hammerlocke": {
+        "x": 480,
+        "y": 420,
+        "desc": "성벽으로 둘러싸인 너클시티입니다.",
+    },
+    "Route 7": {"x": 480, "y": 280, "desc": "7번 도로입니다."},
+    "Route 8": {"x": 620, "y": 280, "desc": "설원으로 연결되는 8번 도로입니다."},
+    "Circhester": {
+        "x": 730,
+        "y": 280,
+        "desc": "눈으로 덮인 키르쿠스마을입니다.",
+    },
+    "Route 9": {"x": 830, "y": 280, "desc": "해안가로 이어지는 9번 도로입니다."},
+    "Spikemuth": {
+        "x": 930,
+        "y": 230,
+        "desc": "네온사인이 빛나는 스파이크마을입니다.",
+    },
+    "Hulbury": {
+        "x": 840,
+        "y": 600,
+        "desc": "바다가 보이는 항구도시 바우마을입니다.",
+    },
+    "Wyndon": {
+        "x": 480,
+        "y": 100,
+        "desc": "포켓몬 리그가 열리는 슛시티입니다.",
+    },
+}
+
+locations_json = json.dumps(LOCATIONS)
+
+# 2. 이미지 업로드 처리
+st.title("🗺️ 가라르 지방 전체 맵 탐험")
+uploaded_file = st.file_uploader(
+    "가라르 지방 맵 이미지를 업로드하세요 (JPG/PNG)", type=["png", "jpg", "jpeg"]
+)
+
+img_base64 = ""
+if uploaded_file is not None:
+    img = PIL.Image.open(uploaded_file)
+    buffered = BytesIO()
+    img.save(buffered, format="PNG")
+    img_base64 = base64.b64encode(buffered.getvalue()).decode()
+else:
+    st.info("💡 전체 맵 이미지 파일을 업로드하면 배경으로 적용됩니다.")
+
+# 3. HTML5 Canvas 탐험 엔진 + 도트 캐릭터 렌더링
+world_map_html = f"""
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body {{
+    background-color: #121212;
+    color: white;
+    font-family: 'Malgun Gothic', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0;
+    padding: 10px;
+  }}
+  #game-frame {{
+    background: #222;
+    border: 3px solid #444;
+    border-radius: 10px;
+    padding: 12px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.8);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }}
+  #canvas-wrapper {{
+    position: relative;
+    border: 2px solid #000;
+    border-radius: 6px;
+    overflow: hidden;
+  }}
+  canvas {{
+    display: block;
+    background: #111;
+  }}
+  #dialogue-box {{
+    width: 100%;
+    max-width: 960px;
+    height: 70px;
+    background: #fdfdfd;
+    border: 4px solid #4a4a4a;
+    outline: 2px solid #ffffff;
+    border-radius: 8px;
+    margin-top: 10px;
+    padding: 10px 16px;
+    box-sizing: border-box;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: #111;
+    font-size: 16px;
+    font-weight: bold;
+  }}
+  .controls-info {{
+    margin-top: 8px;
+    font-size: 13px;
+    color: #aaa;
+  }}
+</style>
+</head>
+<body>
+
+<div id="game-frame">
+  <div id="canvas-wrapper">
+    <canvas id="mapCanvas" width="960" height="540"></canvas>
+  </div>
+
+  <div id="dialogue-box">
+    <span id="dialogue-text">Postwick (펄롱마을) 부근입니다. 방향키로 탐험하세요!</span>
+    <span style="font-size:12px; color:#666;">[Z: 지역 정보]</span>
+  </div>
+
+  <div class="controls-info">
+    🎮 이동: 방향키 (Arrow Keys) / WASD &nbsp;|&nbsp; 🔍 정보 확인: Z 키
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById("mapCanvas");
+const ctx = canvas.getContext("2d");
+const dialogueText = document.getElementById("dialogue-text");
+
+const locations = {locations_json};
+let imgB64 = "{img_base64}";
+
+let mapImg = new Image();
+if (imgB64) {{
+  mapImg.src = "data:image/png;base64," + imgB64;
+}}
+
+let player = {{
+  x: 200,
+  y: 475,
+  speed: 6
+}};
+
+// 업로드해주신 레드 캐릭터 도트 픽셀 그리드 (16x16 배열)
+// 0:투명, 1:검은 외곽선, 2:빨강(모자/옷), 3:하양(모자마크), 4:살구색(얼굴/손), 5:파랑(바지/셔츠), 6:어두운빨강
+const redSprite = [
+  [0,0,0,0,1,1,1,1,1,1,0,0,0,0,0,0],
+  [0,0,0,1,2,2,2,2,2,2,1,0,0,0,0,0],
+  [0,0,1,2,2,2,2,2,2,2,2,1,0,0,0,0],
+  [0,0,1,2,2,3,3,3,3,2,2,1,0,0,0,0],
+  [0,1,1,3,3,3,3,3,3,3,3,1,1,0,0,0],
+  [0,1,4,1,1,1,1,1,1,1,1,4,1,0,0,0],
+  [0,1,4,4,1,4,4,4,4,1,4,4,1,0,0,0],
+  [0,0,1,4,4,4,4,4,4,4,4,1,0,0,0,0],
+  [0,0,0,1,1,1,1,1,1,1,1,0,0,0,0,0],
+  [0,0,1,5,2,2,3,3,2,2,5,1,0,0,0,0],
+  [0,1,4,5,2,2,2,2,2,2,5,4,1,0,0,0],
+  [0,1,4,1,2,2,2,2,2,2,1,4,1,0,0,0],
+  [0,0,1,1,5,5,1,1,5,5,1,1,0,0,0,0],
+  [0,0,0,1,5,5,1,1,5,5,1,0,0,0,0,0],
+  [0,0,0,1,5,5,1,1,5,5,1,0,0,0,0,0],
+  [0,0,0,1,1,1,0,0,1,1,1,0,0,0,0,0]
+];
+
+const colorPalette = {{
+  1: "#1b121c", // 검은색 외곽선
+  2: "#e74c3c", // 빨간색 모자/옷
+  3: "#ffffff", // 흰색 챙/마크
+  4: "#ffdbac", // 피부 살구색
+  5: "#2c3e50", // 바지/셔츠 파란색
+}};
+
+// 맵 크기에 맞춰 비율에 맞게 작은 사이즈(24x24 픽셀)로 캐릭터 그리기
+function drawRedPlayer(px, py) {{
+  const pixelSize = 1.5; // 16x16 도트를 24x24 크기로 축소/맞춤 렌더링
+  const startX = px - (16 * pixelSize) / 2;
+  const startY = py - (16 * pixelSize) / 2;
+
+  for (let r = 0; r < 16; r++) {{
+    for (let c = 0; c < 16; c++) {{
+      let colorCode = redSprite[r][c];
+      if (colorCode !== 0) {{
+        ctx.fillStyle = colorPalette[colorCode];
+        ctx.fillRect(
+          startX + (c * pixelSize),
+          startY + (r * pixelSize),
+          pixelSize,
+          pixelSize
+        );
+      }}
+    }}
+  }}
+}}
+
+function drawMap() {{
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 1. 배경 이미지 그리기
+  if (mapImg.complete && mapImg.naturalWidth !== 0) {{
+    ctx.drawImage(mapImg, 0, 0, canvas.width, canvas.height);
+  }} else {{
+    ctx.fillStyle = "#2e5a27";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "16px sans-serif";
+    ctx.fillText("상단에서 맵 이미지를 업로드하면 실제 가라르 지방 지도 위를 탐험할 수 있습니다.", 200, 270);
+  }}
+
+  // 2. 지역 거점 위치 핀 마커 표시
+  for (let key in locations) {{
+    let loc = locations[key];
+    let mapX = (loc.x / 1000) * canvas.width;
+    let mapY = (loc.y / 1000) * canvas.height;
+
+    ctx.fillStyle = "rgba(255, 235, 59, 0.5)";
+    ctx.beginPath();
+    ctx.arc(mapX, mapY, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }}
+
+  // 3. 맵 비율에 맞춘 도트 레드 캐릭터 그리기
+  drawRedPlayer(player.x, player.y);
+}}
+
+function checkCurrentLocation() {{
+  let found = false;
+  for (let key in locations) {{
+    let loc = locations[key];
+    let mapX = (loc.x / 1000) * canvas.width;
+    let mapY = (loc.y / 1000) * canvas.height;
+
+    let dist = Math.hypot(player.x - mapX, player.y - mapY);
+    if (dist < 30) {{
+      dialogueText.innerText = `📍 [${{key}}] ${{loc.desc}}`;
+      found = true;
+      break;
+    }}
+  }}
+  if (!found) {{
+    dialogueText.innerText = `현재 위치: (${{Math.round(player.x)}}, ${{Math.round(player.y)}}) - 가라르 지방을 여행 중...`;
+  }}
+}}
+
+window.addEventListener('keydown', function(e) {{
+  let key = e.key.toLowerCase();
+  
+  if (key === 'arrowup' || key === 'w') player.y = Math.max(10, player.y - player.speed);
+  if (key === 'arrowdown' || key === 's') player.y = Math.min(canvas.height - 10, player.y + player.speed);
+  if (key === 'arrowleft' || key === 'a') player.x = Math.max(10, player.x - player.speed);
+  if (key === 'arrowright' || key === 'd') player.x = Math.min(canvas.width - 10, player.x + player.speed);
+
+  checkCurrentLocation();
+  drawMap();
+}});
+
+mapImg.onload = function() {{
+  drawMap();
+}};
+
+drawMap();
+</script>
+
+</body>
+</html>
+"""
+
+components.html(world_map_html, height=720)
